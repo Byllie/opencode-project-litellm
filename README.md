@@ -19,42 +19,25 @@ ses dépenses.
 
 ## Installation
 
-### 1. Installer le plugin (chemin local)
+Trois façons d'installer, au choix. Dans tous les cas, passe les options
+`litellmApiKey` (clé master LiteLLM) et `litellmBaseUrl` (URL du proxy).
 
-Dans la configuration **globale** `~/.config/opencode/opencode.json`, ajoute le
-plugin avec tes paramètres LiteLLM :
+### Option A — depuis GitHub (recommandé, pas besoin de npm)
+
+OpenCode installe directement depuis un dépôt git :
+
+```bash
+opencode plugin add github:Byllie/opencode-project-litellm
+```
+
+ou manuellement dans `~/.config/opencode/opencode.json` :
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": [
-    [
-      "/chemin/vers/opencode-project-litellm",
-      {
-        "litellmApiKey": "sk-ta-cle-master-litellm",
-        "litellmBaseUrl": "http://localhost:4000"
-      }
-    ]
-  ]
-}
-```
-
-Ou en clonant ce dépôt :
-
-```bash
-git clone https://github.com/Byllie/opencode-project-litellm.git ~/opencode-project-litellm
-```
-
-puis référence `"/home/ton-user/opencode-project-litellm"` dans `opencode.json`.
-
-Pour que les **commandes slash TUI** (`/start-projet`, `/cout-projet`) soient
-chargées par le CLI, liste aussi le package dans `~/.config/opencode/cli.json` :
-
-```json
-{
   "plugins": [
     {
-      "package": "/home/ton-user/opencode-project-litellm",
+      "package": "github:Byllie/opencode-project-litellm",
       "options": {
         "litellmApiKey": "sk-ta-cle-master-litellm",
         "litellmBaseUrl": "http://localhost:4000"
@@ -64,8 +47,51 @@ chargées par le CLI, liste aussi le package dans `~/.config/opencode/cli.json` 
 }
 ```
 
-> Le chemin peut être relatif (résolu depuis le fichier de config) ou absolu.
-> Le dossier doit être un répertoire (le `package.json` expose `.` et `./tui`).
+### Option B — package npm
+
+Si le package est publié sur npm (nom `opencode-project-litellm`) :
+
+```bash
+opencode plugin add opencode-project-litellm
+```
+
+ou `"package": "opencode-project-litellm"` (ou avec version, ex
+`opencode-project-litellm@1.0.0`) dans `opencode.json`. Le plugin ne dépend
+d'aucun package externe : OpenCode résout `@opencode/plugin` et
+`@opencode/plugin/tui` au runtime, donc **aucun `npm install` local n'est
+nécessaire** (opencode télécharge le package tout seul, comme avec npx).
+
+### Option C — clone local
+
+```bash
+git clone https://github.com/Byllie/opencode-project-litellm.git ~/opencode-project-litellm
+```
+
+puis `"package": "/home/ton-user/opencode-project-litellm"` dans `opencode.json`
+(chemin absolu, ou relatif — résolu depuis le fichier de config).
+
+### Configurer aussi le CLI (commandes slash TUI)
+
+Pour que `/start-projet` et `/cout-projet` soient chargés par le CLI, liste aussi
+le package dans `~/.config/opencode/cli.json` (même entrée `plugins`, avec le
+même `package` que dans `opencode.json`) :
+
+```json
+{
+  "plugins": [
+    {
+      "package": "github:Byllie/opencode-project-litellm",
+      "options": {
+        "litellmApiKey": "sk-ta-cle-master-litellm",
+        "litellmBaseUrl": "http://localhost:4000"
+      }
+    }
+  ]
+}
+```
+
+> Pour un clone local, le dossier doit être un répertoire : son `package.json`
+> expose `.` (partie serveur, `index.ts`) et `./tui` (partie TUI, `tui.ts`).
 > Testé sur OpenCode v2.5.1.
 
 ### 2. Initialiser un projet
