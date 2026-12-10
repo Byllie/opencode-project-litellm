@@ -47,8 +47,26 @@ git clone https://github.com/Byllie/opencode-project-litellm.git ~/opencode-proj
 
 puis référence `"/home/ton-user/opencode-project-litellm"` dans `opencode.json`.
 
+Pour que les **commandes slash TUI** (`/start-projet`, `/cout-projet`) soient
+chargées par le CLI, liste aussi le package dans `~/.config/opencode/cli.json` :
+
+```json
+{
+  "plugins": [
+    {
+      "package": "/home/ton-user/opencode-project-litellm",
+      "options": {
+        "litellmApiKey": "sk-ta-cle-master-litellm",
+        "litellmBaseUrl": "http://localhost:4000"
+      }
+    }
+  ]
+}
+```
+
 > Le chemin peut être relatif (résolu depuis le fichier de config) ou absolu.
 > Le dossier doit être un répertoire (le `package.json` expose `.` et `./tui`).
+> Testé sur OpenCode v2.5.1.
 
 ### 2. Initialiser un projet
 
