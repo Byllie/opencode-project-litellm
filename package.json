@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "opencode-project-litellm",
+  "version": "1.0.0",
+  "description": "Plugin OpenCode v2: projet LiteLLM par dossier (.project), clef LLM dédiée par projet, injection des modèles avec coûts et limites, commande de dépenses",
+  "type": "module",
+  "main": "./index.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./tui": "./tui.ts"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "litellm",
+    "plugin"
+  ],
+  "license": "MIT"
+}
