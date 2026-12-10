@@ -19,7 +19,7 @@ ses dépenses.
 
 ## Installation
 
-Trois façons d'installer, au choix. Dans tous les cas, passe les options
+Deux façons d'installer, au choix. Dans tous les cas, passe les options
 `litellmApiKey` (clé master LiteLLM) et `litellmBaseUrl` (URL du proxy).
 
 ### Option A — depuis GitHub (recommandé, pas besoin de npm)
@@ -47,21 +47,7 @@ ou manuellement dans `~/.config/opencode/opencode.json` :
 }
 ```
 
-### Option B — package npm
-
-Si le package est publié sur npm (nom `opencode-project-litellm`) :
-
-```bash
-opencode plugin add opencode-project-litellm
-```
-
-ou `"package": "opencode-project-litellm"` (ou avec version, ex
-`opencode-project-litellm@1.0.0`) dans `opencode.json`. Le plugin ne dépend
-d'aucun package externe : OpenCode résout `@opencode/plugin` et
-`@opencode/plugin/tui` au runtime, donc **aucun `npm install` local n'est
-nécessaire** (opencode télécharge le package tout seul, comme avec npx).
-
-### Option C — clone local
+### Option B — clone local
 
 ```bash
 git clone https://github.com/Byllie/opencode-project-litellm.git ~/opencode-project-litellm
