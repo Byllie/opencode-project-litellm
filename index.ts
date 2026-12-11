@@ -271,20 +271,9 @@ export default {
     }, 2000)
     if (typeof watcher.unref === "function") watcher.unref()
 
-    if (context.event?.subscribe) {
-      const controller = new AbortController()
-      void (async () => {
-        try {
-          for await (const event of context.event.subscribe({ signal: controller.signal })) {
-            if (event.type === "session.created" || event.type === "provider.updated") {
-              await refresh()
-              await context.provider.reload().catch(() => {})
-            }
-          }
-        } catch {
-          // subscription interrompue (shutdown) : ignorer
-        }
-      })()
-    }
+    // PAS d'abonnement aux événements provider.updated / session.created ici :
+    // chaque provider.reload() réémet provider.updated, ce qui ferait boucler
+    // le plugin et réinitialiser en permanence le curseur du sélecteur /models.
+    // La réinjection est couverte par le setup (relance) et le watcher .project.
   },
 }
