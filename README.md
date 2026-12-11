@@ -19,18 +19,7 @@ ses dépenses.
 
 ## Installation
 
-Deux façons d'installer, au choix. Dans tous les cas, passe les options
-`litellmApiKey` (clé master LiteLLM) et `litellmBaseUrl` (URL du proxy).
-
-### Option A — depuis GitHub (recommandé, pas besoin de npm)
-
-OpenCode installe directement depuis un dépôt git :
-
-```bash
-opencode plugin add github:Byllie/opencode-project-litellm
-```
-
-ou manuellement dans `~/.config/opencode/opencode.json` :
+manuellement dans `~/.config/opencode/opencode.json` :
 
 ```json
 {
