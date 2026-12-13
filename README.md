@@ -45,6 +45,27 @@ git clone https://github.com/Byllie/opencode-project-litellm.git ~/opencode-proj
 puis `"package": "/home/ton-user/opencode-project-litellm"` dans `opencode.json`
 (chemin absolu, ou relatif — résolu depuis le fichier de config).
 
+### Variante « une commande + deux variables d'env » (zéro secret dans les fichiers)
+
+`opencode plugin env` n'existe pas en v2.5.1 (sous-commandes : list/add/check/update/remove),
+mais le plugin retombe sur les variables d'environnement si aucune option n'est passée :
+
+```bash
+opencode plugin add github:Byllie/opencode-project-litellm   # puis idem dans cli.json (même entrée, sans options)
+export LITELLM_MASTER_KEY="sk-..."        # clé master LiteLLM
+export LITELLM_BASE_URL="http://localhost:4000"
+```
+
+Config minimale (aucune option, aucun secret dans le fichier) :
+
+```json
+{ "plugins": ["github:Byllie/opencode-project-litellm"] }
+```
+
+Vérifié : avec seulement `LITELLM_MASTER_KEY` + `LITELLM_BASE_URL`, les 13 modèles
+`litellm-projet/*` sont injectés. (Note : la substitution `{env:VAR}` de la doc ne
+s'applique pas aux options des plugins — d'où le fallback direct dans le code.)
+
 ### Configurer aussi le CLI (commandes slash TUI)
 
 Pour que `/projet-litellm` soit chargé par le CLI, liste aussi

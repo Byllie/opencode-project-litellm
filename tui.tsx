@@ -119,7 +119,7 @@ async function projectTotals(baseUrl: string, authKey: string, key: string) {
 }
 
 async function startProjet(dir: string, opts: any, name?: string): Promise<string> {
-  const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, "http://localhost:4000")
+  const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, process.env.LITELLM_BASE_URL ?? "http://localhost:4000")
   const masterKey = opts.litellmApiKey ?? process.env.LITELLM_MASTER_KEY ?? process.env.LITELLM_API_KEY ?? ""
   if (!masterKey) throw new Error("litellmApiKey requis (options du plugin)")
   const modelIds = await listModelIds(baseUrl, masterKey)
@@ -134,17 +134,17 @@ async function startProjet(dir: string, opts: any, name?: string): Promise<strin
     key, keyAlias: alias, baseUrl, createdAt: new Date().toISOString(), models: modelIds, checkpoints: [],
   }
   writeConfig(dir, cfg)
-  return `Projet initialisé — clé ${key} — ${modelIds.length} modèles`
+  return `Projet initialisé — ${alias} — ${modelIds.length} modèles`
 }
 
 async function coutProjet(dir: string, opts: any): Promise<string> {
   const cfg = readConfig(dir)
   if (!cfg) throw new Error(`pas de ${CONFIG_FILE} ici — lance "Démarrer le projet"`)
-  const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, cfg.baseUrl)
+  const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, process.env.LITELLM_BASE_URL ?? cfg.baseUrl)
   const masterKey = opts.litellmApiKey ?? process.env.LITELLM_MASTER_KEY ?? process.env.LITELLM_API_KEY ?? ""
   const t = await projectTotals(baseUrl, masterKey || cfg.key, cfg.key)
   const lines = [
-    `Dépenses — ${cfg.keyAlias ?? ""} (${cfg.key})`,
+    `Dépenses — ${cfg.keyAlias ?? "projet"}`,
     `Coût : ${t.spend.toFixed(6)} $ · Tokens : ${t.total} (in ${t.prompt} / out ${t.completion}) · ${t.requests} req`,
     `Par modèle :`,
   ]
@@ -157,7 +157,7 @@ async function coutProjet(dir: string, opts: any): Promise<string> {
 async function addCheckpoint(dir: string, opts: any, name?: string): Promise<string> {
   const cfg = readConfig(dir)
   if (!cfg) throw new Error(`pas de ${CONFIG_FILE} ici — lance "Démarrer le projet"`)
-  const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, cfg.baseUrl)
+  const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, process.env.LITELLM_BASE_URL ?? cfg.baseUrl)
   const masterKey = opts.litellmApiKey ?? process.env.LITELLM_MASTER_KEY ?? process.env.LITELLM_API_KEY ?? ""
   // On ne stocke que le nom et la date ; le coût est recalculé via l'API.
   const cp: Checkpoint = {
@@ -245,7 +245,7 @@ export default Plugin.define({
     const refreshTotals = async () => {
       const cfg = readConfig(dir)
       if (!cfg) return
-      const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, cfg.baseUrl)
+      const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, process.env.LITELLM_BASE_URL ?? cfg.baseUrl)
       const masterKey = opts.litellmApiKey ?? process.env.LITELLM_MASTER_KEY ?? process.env.LITELLM_API_KEY ?? ""
       try {
         const info = await litellmFetch(baseUrl, masterKey || cfg.key, `/key/info?key=${encodeURIComponent(cfg.key)}`)
