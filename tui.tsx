@@ -221,7 +221,11 @@ export default Plugin.define({
                 { title: "Supprimer les checkpoints", value: "clear", description: "tout vider" },
               ],
             })
-            if (choice) await run(choice, input)
+            if (choice) {
+              await run(choice, input)
+              void refreshTotals()
+              setTick((t) => t + 1)
+            }
           },
         },
       ],
@@ -233,7 +237,10 @@ export default Plugin.define({
     const [rows, setRows] = createSignal<Record<string, unknown>[] | null>(null)
     const [keySpend, setKeySpend] = createSignal(0)
     context.data.listen(() => setTick((t) => t + 1))
+    context.data.on("session.execution.succeeded", () => setTick((t) => t + 1))
 
+    // Rafraîchit les totaux depuis LiteLLM UNIQUEMENT sur demande :
+    // après une réponse LLM ou quand une commande du menu est lancée.
     const refreshTotals = async () => {
       const cfg = readConfig(dir)
       if (!cfg) return
@@ -247,8 +254,7 @@ export default Plugin.define({
       } catch {}
     }
     void refreshTotals()
-    const timer = setInterval(() => void refreshTotals(), 5000)
-    if (typeof timer.unref === "function") timer.unref()
+    context.data.on("session.execution.succeeded", () => void refreshTotals())
 
     context.ui.slot({
       append: "sidebar.content",
