@@ -237,10 +237,11 @@ export default Plugin.define({
     const [rows, setRows] = createSignal<Record<string, unknown>[] | null>(null)
     const [keySpend, setKeySpend] = createSignal(0)
     context.data.listen(() => setTick((t) => t + 1))
+    context.data.on("session.execution.started", () => setTick((t) => t + 1))
     context.data.on("session.execution.succeeded", () => setTick((t) => t + 1))
 
     // Rafraîchit les totaux depuis LiteLLM UNIQUEMENT sur demande :
-    // après une réponse LLM ou quand une commande du menu est lancée.
+    // après un nouveau prompt, après une réponse LLM, ou quand une commande du menu est lancée.
     const refreshTotals = async () => {
       const cfg = readConfig(dir)
       if (!cfg) return
@@ -254,6 +255,7 @@ export default Plugin.define({
       } catch {}
     }
     void refreshTotals()
+    context.data.on("session.execution.started", () => void refreshTotals())
     context.data.on("session.execution.succeeded", () => void refreshTotals())
 
     context.ui.slot({
