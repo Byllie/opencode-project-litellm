@@ -88,12 +88,25 @@ async function projectLogs(baseUrl: string, authKey: string, key: string) {
   return (Array.isArray(logs) ? logs : []).map(asRecord)
 }
 
+/** Parse un timestamp LiteLLM ("2026-12-13 14:45:11.419", UTC) ou ISO en ms. */
+function toMs(v: string): number {
+  if (!v) return NaN
+  let s = v.includes("T") ? v : v.replace(" ", "T")
+  // LiteLLM renvoie de l'UTC sans suffixe : on le force pour éviter une lecture en heure locale.
+  if (!/(Z|[+-]\d{2}:?\d{2})$/.test(s)) s += "Z"
+  return Date.parse(s)
+}
+
 function aggregate(rows: Record<string, unknown>[], upTo?: string) {
   let spend = 0, prompt = 0, completion = 0, total = 0, requests = 0
   const perModel: Record<string, { spend: number; tokens: number; req: number }> = {}
+  const upToMs = upTo ? toMs(upTo) : NaN
   for (const r of rows) {
     const st = typeof r.startTime === "string" ? r.startTime : ""
-    if (upTo && st > upTo) continue
+    const stMs = toMs(st)
+    // Filtre sur la date du checkpoint : on compare des ms, pas des chaînes
+    // (le format LiteLLM "YYYY-MM-DD HH:MM:SS" n'est pas comparable en texte à un ISO "...T...Z").
+    if (!isNaN(upToMs) && !isNaN(stMs) && stMs > upToMs) continue
     requests++
     if (typeof r.spend === "number") spend += r.spend
     if (typeof r.prompt_tokens === "number") prompt += r.prompt_tokens
