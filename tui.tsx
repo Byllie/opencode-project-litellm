@@ -244,11 +244,10 @@ export default Plugin.define({
     context.ui.slot({
       append: "sidebar.content",
       render: (props: any) => {
-        const cfg = createMemo(() => readConfig(dir))
         const lines = createMemo(() => {
           tick()
           const t = totals()
-          const c = cfg()
+          const c = readConfig(dir) // relu à chaque recompute (totals change toutes les 5 s)
           if (!c || !t) return [] as string[]
           const out: string[] = [`projet : ${t.prompt} in / ${t.completion} out — ${t.spend.toFixed(2)} $`]
           let prev = { name: "start", spend: 0, prompt: 0, completion: 0 }
@@ -260,7 +259,7 @@ export default Plugin.define({
           return out
         })
         return (
-          <Show when={cfg() !== null && totals() !== null}>
+          <Show when={readConfig(dir) !== null && totals() !== null}>
             <text fg="cyan" bold>
               LiteLLM — coût projet
             </text>
