@@ -21,9 +21,6 @@ const FETCH_TIMEOUT_MS = 20000
 interface Checkpoint {
   name: string
   at: string
-  spend: number
-  prompt: number
-  completion: number
 }
 
 interface ProjectConfig {
@@ -85,29 +82,40 @@ async function listModelIds(baseUrl: string, apiKey: string): Promise<string[]> 
   return ids
 }
 
-/** Totaux actuels du projet depuis LiteLLM (spend clé + tokens des logs). */
+/** Logs du projet depuis LiteLLM (une requête), puis agrégats cumulatifs. */
+async function projectLogs(baseUrl: string, authKey: string, key: string) {
+  const logs = await litellmFetch(baseUrl, authKey, `/spend/logs?api_key=${encodeURIComponent(key)}`)
+  return (Array.isArray(logs) ? logs : []).map(asRecord)
+}
+
+function aggregate(rows: Record<string, unknown>[], upTo?: string) {
+  let spend = 0, prompt = 0, completion = 0, total = 0, requests = 0
+  const perModel: Record<string, { spend: number; tokens: number; req: number }> = {}
+  for (const r of rows) {
+    const st = typeof r.startTime === "string" ? r.startTime : ""
+    if (upTo && st > upTo) continue
+    requests++
+    if (typeof r.spend === "number") spend += r.spend
+    if (typeof r.prompt_tokens === "number") prompt += r.prompt_tokens
+    if (typeof r.completion_tokens === "number") completion += r.completion_tokens
+    if (typeof r.total_tokens === "number") total += r.total_tokens
+    const g = typeof r.model_group === "string" ? r.model_group : "?"
+    perModel[g] = perModel[g] ?? { spend: 0, tokens: 0, req: 0 }
+    if (typeof r.spend === "number") perModel[g].spend += r.spend
+    if (typeof r.total_tokens === "number") perModel[g].tokens += r.total_tokens
+    perModel[g].req++
+  }
+  return { spend, prompt, completion, total, requests, perModel }
+}
+
+/** Totaux actuels du projet depuis LiteLLM. */
 async function projectTotals(baseUrl: string, authKey: string, key: string) {
   const info = await litellmFetch(baseUrl, authKey, `/key/info?key=${encodeURIComponent(key)}`)
   const ki = asRecord(info.info)
-  const spend = typeof ki.spend === "number" ? ki.spend : 0
-  let prompt = 0, completion = 0, total = 0, requests = 0
-  const perModel: Record<string, { spend: number; tokens: number; req: number }> = {}
-  try {
-    const logs = await litellmFetch(baseUrl, authKey, `/spend/logs?api_key=${encodeURIComponent(key)}`)
-    for (const row of Array.isArray(logs) ? logs : []) {
-      const r = asRecord(row)
-      requests++
-      if (typeof r.prompt_tokens === "number") prompt += r.prompt_tokens
-      if (typeof r.completion_tokens === "number") completion += r.completion_tokens
-      if (typeof r.total_tokens === "number") total += r.total_tokens
-      const g = typeof r.model_group === "string" ? r.model_group : "?"
-      perModel[g] = perModel[g] ?? { spend: 0, tokens: 0, req: 0 }
-      if (typeof r.spend === "number") perModel[g].spend += r.spend
-      if (typeof r.total_tokens === "number") perModel[g].tokens += r.total_tokens
-      perModel[g].req++
-    }
-  } catch {}
-  return { spend, prompt, completion, total, requests, perModel }
+  const keySpend = typeof ki.spend === "number" ? ki.spend : 0
+  const logs = await projectLogs(baseUrl, authKey, key).catch(() => [])
+  const agg = aggregate(logs)
+  return { ...agg, spend: agg.spend > 0 ? agg.spend : keySpend }
 }
 
 async function startProjet(dir: string, opts: any, name?: string): Promise<string> {
@@ -151,17 +159,14 @@ async function addCheckpoint(dir: string, opts: any, name?: string): Promise<str
   if (!cfg) throw new Error(`pas de ${CONFIG_FILE} ici — lance "Démarrer le projet"`)
   const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, cfg.baseUrl)
   const masterKey = opts.litellmApiKey ?? process.env.LITELLM_MASTER_KEY ?? process.env.LITELLM_API_KEY ?? ""
-  const t = await projectTotals(baseUrl, masterKey || cfg.key, cfg.key)
+  // On ne stocke que le nom et la date ; le coût est recalculé via l'API.
   const cp: Checkpoint = {
     name: name?.trim() || `cp-${cfg.checkpoints.length + 1}`,
     at: new Date().toISOString(),
-    spend: t.spend,
-    prompt: t.prompt,
-    completion: t.completion,
   }
   cfg.checkpoints.push(cp)
   writeConfig(dir, cfg)
-  return `Checkpoint "${cp.name}" — ${t.total} tok, ${t.spend.toFixed(6)} $`
+  return `Checkpoint "${cp.name}" enregistré (${cp.at})`
 }
 
 function deleteCheckpoints(dir: string): string {
@@ -225,7 +230,8 @@ export default Plugin.define({
     // Sidebar (colonne de droite, en PLUS du contenu existant) : coût du PROJET
     // (depuis LiteLLM) + intervalles entre checkpoints. Mise à jour auto.
     const [tick, setTick] = createSignal(0)
-    const [totals, setTotals] = createSignal<{ spend: number; prompt: number; completion: number; total: number } | null>(null)
+    const [rows, setRows] = createSignal<Record<string, unknown>[] | null>(null)
+    const [keySpend, setKeySpend] = createSignal(0)
     context.data.listen(() => setTick((t) => t + 1))
 
     const refreshTotals = async () => {
@@ -234,7 +240,10 @@ export default Plugin.define({
       const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, cfg.baseUrl)
       const masterKey = opts.litellmApiKey ?? process.env.LITELLM_MASTER_KEY ?? process.env.LITELLM_API_KEY ?? ""
       try {
-        setTotals(await projectTotals(baseUrl, masterKey || cfg.key, cfg.key))
+        const info = await litellmFetch(baseUrl, masterKey || cfg.key, `/key/info?key=${encodeURIComponent(cfg.key)}`)
+        const ki = asRecord(info.info)
+        setKeySpend(typeof ki.spend === "number" ? ki.spend : 0)
+        setRows(await projectLogs(baseUrl, masterKey || cfg.key, cfg.key))
       } catch {}
     }
     void refreshTotals()
@@ -246,20 +255,23 @@ export default Plugin.define({
       render: (props: any) => {
         const lines = createMemo(() => {
           tick()
-          const t = totals()
-          const c = readConfig(dir) // relu à chaque recompute (totals change toutes les 5 s)
-          if (!c || !t) return [] as string[]
-          const out: string[] = [`projet : ${t.prompt} in / ${t.completion} out — ${t.spend.toFixed(2)} $`]
+          const logs = rows()
+          const c = readConfig(dir) // relu à chaque recompute (rows change toutes les 5 s)
+          if (!c || !logs) return [] as string[]
+          const now = aggregate(logs)
+          const spendNow = now.spend > 0 ? now.spend : keySpend()
+          const out: string[] = [`projet : ${now.prompt} in / ${now.completion} out — ${spendNow.toFixed(2)} $`]
           let prev = { name: "start", spend: 0, prompt: 0, completion: 0 }
           for (const cp of c.checkpoints) {
-            out.push(`${prev.name}->${cp.name} : ${cp.prompt - prev.prompt} in / ${cp.completion - prev.completion} out — ${(cp.spend - prev.spend).toFixed(2)} $`)
-            prev = cp
+            const at = aggregate(logs, cp.at) // cumul recalculé depuis l'API à la date du checkpoint
+            out.push(`${prev.name}->${cp.name} : ${at.prompt - prev.prompt} in / ${at.completion - prev.completion} out — ${(at.spend - prev.spend).toFixed(2)} $`)
+            prev = { name: cp.name, spend: at.spend, prompt: at.prompt, completion: at.completion }
           }
-          out.push(`${prev.name}->now : ${t.prompt - prev.prompt} in / ${t.completion - prev.completion} out — ${(t.spend - prev.spend).toFixed(2)} $`)
+          out.push(`${prev.name}->now : ${now.prompt - prev.prompt} in / ${now.completion - prev.completion} out — ${(spendNow - prev.spend).toFixed(2)} $`)
           return out
         })
         return (
-          <Show when={readConfig(dir) !== null && totals() !== null}>
+          <Show when={readConfig(dir) !== null && rows() !== null}>
             <text fg="cyan" bold>
               LiteLLM — coût projet
             </text>
