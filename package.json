@@ -7,7 +7,7 @@
   "main": "./index.ts",
   "exports": {
     ".": "./index.ts",
-    "./tui": "./tui.ts"
+    "./tui": "./tui.tsx"
   },
   "keywords": [
     "opencode",

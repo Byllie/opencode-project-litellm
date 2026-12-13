@@ -1,7 +1,7 @@
 /**
  * opencode-project-litellm — partie serveur
  *
- * Si le dossier courant contient un fichier `.project` (créé par la commande
+ * Si le dossier courant contient un fichier `.plugin-opencode-litellm` (créé par la commande
  * slash `/start-projet` de la partie TUI), injecte un provider `litellm-projet`
  * dans OpenCode (uniquement pour ce dossier) avec tous les modèles LiteLLM,
  * leur coût (converti en $ par million de tokens, unité OpenCode) et leur
@@ -18,7 +18,7 @@
 import fs from "node:fs"
 import path from "node:path"
 
-const PROJECT_FILE = ".project"
+const PROJECT_FILE = ".plugin-opencode-litellm"
 const PROVIDER_ID = "litellm-projet"
 const PROVIDER_PACKAGE = "@opencode/ai/providers/openai-compatible"
 // OpenCode exprime `cost` en USD par million de tokens ; LiteLLM en USD par token.
@@ -248,7 +248,7 @@ export default {
     await refresh()
     await context.provider.reload().catch(() => {})
 
-    // Surveille l'apparition/modification du fichier .project (ex: créé par
+    // Surveille l'apparition/modification du fichier de config (ex: créé par
     // /start-projet dans le TUI) pour réinjecter clé et modèles immédiatement.
     let lastStamp = ""
     try {
@@ -274,6 +274,6 @@ export default {
     // PAS d'abonnement aux événements provider.updated / session.created ici :
     // chaque provider.reload() réémet provider.updated, ce qui ferait boucler
     // le plugin et réinitialiser en permanence le curseur du sélecteur /models.
-    // La réinjection est couverte par le setup (relance) et le watcher .project.
+    // La réinjection est couverte par le setup (relance) et le watcher du fichier de config.
   },
 }
