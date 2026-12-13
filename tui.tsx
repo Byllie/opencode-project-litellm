@@ -1,12 +1,13 @@
 /**
  * opencode-project-litellm — partie TUI (`./tui`)
  *
- * - `/projet-litellm` : menu (dialog select) avec les fonctions du plugin :
- *     - "Démarrer le projet" : clé LLM dédiée (tous les modèles) écrite dans
- *       `.plugin-opencode-litellm`
- *     - "Dépenses du projet" : spend + tokens (depuis LiteLLM), détail par modèle
- * - Panneau de droite (`session.panel`) : coût de chaque réponse LLM
- *   (tokens in/out + coût) avec titre de section.
+ * - `/projet-litellm [nom]` : menu (dialog select) :
+ *     - "Démarrer le projet"   : clé LLM dédiée (tous les modèles) dans `.plugin-opencode-litellm`
+ *     - "Dépenses du projet"   : spend + tokens depuis LiteLLM, détail par modèle
+ *     - "Checkpoint"           : enregistre un checkpoint nommé (snapshot coût/tokens)
+ *     - "Supprimer les checkpoints"
+ * - Sidebar (colonne de droite, en plus du contenu existant) : coût du PROJET
+ *   (in/out tok + $) et intervalles entre checkpoints.
  */
 
 import { Plugin } from "@opencode/plugin/tui"
@@ -15,8 +16,15 @@ import fs from "node:fs"
 import path from "node:path"
 
 const CONFIG_FILE = ".plugin-opencode-litellm"
-const PANEL_NAME = "litellm-projet.cout"
 const FETCH_TIMEOUT_MS = 20000
+
+interface Checkpoint {
+  name: string
+  at: string
+  spend: number
+  prompt: number
+  completion: number
+}
 
 interface ProjectConfig {
   key: string
@@ -24,6 +32,7 @@ interface ProjectConfig {
   baseUrl: string
   createdAt: string
   models: string[]
+  checkpoints: Checkpoint[]
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -43,10 +52,15 @@ function readConfig(dir: string): ProjectConfig | null {
     if (!fs.existsSync(file)) return null
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"))
     if (!parsed || typeof parsed.key !== "string" || !parsed.key) return null
+    if (!Array.isArray(parsed.checkpoints)) parsed.checkpoints = []
     return parsed as ProjectConfig
   } catch {
     return null
   }
+}
+
+function writeConfig(dir: string, cfg: ProjectConfig): void {
+  fs.writeFileSync(path.join(dir, CONFIG_FILE), JSON.stringify(cfg, null, 2) + "\n", "utf8")
 }
 
 async function litellmFetch(baseUrl: string, apiKey: string, route: string, init?: { method?: string; body?: unknown }): Promise<any> {
@@ -71,6 +85,31 @@ async function listModelIds(baseUrl: string, apiKey: string): Promise<string[]> 
   return ids
 }
 
+/** Totaux actuels du projet depuis LiteLLM (spend clé + tokens des logs). */
+async function projectTotals(baseUrl: string, authKey: string, key: string) {
+  const info = await litellmFetch(baseUrl, authKey, `/key/info?key=${encodeURIComponent(key)}`)
+  const ki = asRecord(info.info)
+  const spend = typeof ki.spend === "number" ? ki.spend : 0
+  let prompt = 0, completion = 0, total = 0, requests = 0
+  const perModel: Record<string, { spend: number; tokens: number; req: number }> = {}
+  try {
+    const logs = await litellmFetch(baseUrl, authKey, `/spend/logs?api_key=${encodeURIComponent(key)}`)
+    for (const row of Array.isArray(logs) ? logs : []) {
+      const r = asRecord(row)
+      requests++
+      if (typeof r.prompt_tokens === "number") prompt += r.prompt_tokens
+      if (typeof r.completion_tokens === "number") completion += r.completion_tokens
+      if (typeof r.total_tokens === "number") total += r.total_tokens
+      const g = typeof r.model_group === "string" ? r.model_group : "?"
+      perModel[g] = perModel[g] ?? { spend: 0, tokens: 0, req: 0 }
+      if (typeof r.spend === "number") perModel[g].spend += r.spend
+      if (typeof r.total_tokens === "number") perModel[g].tokens += r.total_tokens
+      perModel[g].req++
+    }
+  } catch {}
+  return { spend, prompt, completion, total, requests, perModel }
+}
+
 async function startProjet(dir: string, opts: any, name?: string): Promise<string> {
   const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, "http://localhost:4000")
   const masterKey = opts.litellmApiKey ?? process.env.LITELLM_MASTER_KEY ?? process.env.LITELLM_API_KEY ?? ""
@@ -83,11 +122,10 @@ async function startProjet(dir: string, opts: any, name?: string): Promise<strin
   })
   const key = typeof generated?.key === "string" ? generated.key : undefined
   if (!key) throw new Error("pas de clé dans la réponse /key/generate")
-  fs.writeFileSync(
-    path.join(dir, CONFIG_FILE),
-    JSON.stringify({ key, keyAlias: alias, baseUrl, createdAt: new Date().toISOString(), models: modelIds }, null, 2) + "\n",
-    "utf8",
-  )
+  const cfg: ProjectConfig = {
+    key, keyAlias: alias, baseUrl, createdAt: new Date().toISOString(), models: modelIds, checkpoints: [],
+  }
+  writeConfig(dir, cfg)
   return `Projet initialisé — clé ${key} — ${modelIds.length} modèles`
 }
 
@@ -96,40 +134,43 @@ async function coutProjet(dir: string, opts: any): Promise<string> {
   if (!cfg) throw new Error(`pas de ${CONFIG_FILE} ici — lance "Démarrer le projet"`)
   const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, cfg.baseUrl)
   const masterKey = opts.litellmApiKey ?? process.env.LITELLM_MASTER_KEY ?? process.env.LITELLM_API_KEY ?? ""
-  const authKey = masterKey || cfg.key
-
-  const info = await litellmFetch(baseUrl, authKey, `/key/info?key=${encodeURIComponent(cfg.key)}`)
-  const ki = asRecord(info.info)
-  const spend = typeof ki.spend === "number" ? ki.spend : 0
-
-  let requests = 0, sumSpend = 0, prompt = 0, completion = 0, total = 0
-  const perModel: Record<string, { spend: number; tokens: number; req: number }> = {}
-  try {
-    const logs = await litellmFetch(baseUrl, authKey, `/spend/logs?api_key=${encodeURIComponent(cfg.key)}`)
-    for (const row of Array.isArray(logs) ? logs : []) {
-      const r = asRecord(row)
-      requests++
-      if (typeof r.spend === "number") sumSpend += r.spend
-      if (typeof r.prompt_tokens === "number") prompt += r.prompt_tokens
-      if (typeof r.completion_tokens === "number") completion += r.completion_tokens
-      if (typeof r.total_tokens === "number") total += r.total_tokens
-      const g = typeof r.model_group === "string" ? r.model_group : "?"
-      perModel[g] = perModel[g] ?? { spend: 0, tokens: 0, req: 0 }
-      if (typeof r.spend === "number") perModel[g].spend += r.spend
-      if (typeof r.total_tokens === "number") perModel[g].tokens += r.total_tokens
-      perModel[g].req++
-    }
-  } catch {}
-
+  const t = await projectTotals(baseUrl, masterKey || cfg.key, cfg.key)
   const lines = [
     `Dépenses — ${cfg.keyAlias ?? ""} (${cfg.key})`,
-    `Coût : ${(sumSpend > 0 ? sumSpend : spend).toFixed(6)} $ · Tokens : ${total} (in ${prompt} / out ${completion}) · ${requests} req`,
+    `Coût : ${t.spend.toFixed(6)} $ · Tokens : ${t.total} (in ${t.prompt} / out ${t.completion}) · ${t.requests} req`,
     `Par modèle :`,
   ]
-  for (const [m, v] of Object.entries(perModel).sort((a, b) => b[1].spend - a[1].spend)) {
+  for (const [m, v] of Object.entries(t.perModel).sort((a, b) => b[1].spend - a[1].spend)) {
     lines.push(`- ${m} : ${v.spend.toFixed(6)} $ · ${v.tokens} tok · ${v.req} req`)
   }
   return lines.join("\n")
+}
+
+async function addCheckpoint(dir: string, opts: any, name?: string): Promise<string> {
+  const cfg = readConfig(dir)
+  if (!cfg) throw new Error(`pas de ${CONFIG_FILE} ici — lance "Démarrer le projet"`)
+  const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, cfg.baseUrl)
+  const masterKey = opts.litellmApiKey ?? process.env.LITELLM_MASTER_KEY ?? process.env.LITELLM_API_KEY ?? ""
+  const t = await projectTotals(baseUrl, masterKey || cfg.key, cfg.key)
+  const cp: Checkpoint = {
+    name: name?.trim() || `cp-${cfg.checkpoints.length + 1}`,
+    at: new Date().toISOString(),
+    spend: t.spend,
+    prompt: t.prompt,
+    completion: t.completion,
+  }
+  cfg.checkpoints.push(cp)
+  writeConfig(dir, cfg)
+  return `Checkpoint "${cp.name}" — ${t.total} tok, ${t.spend.toFixed(6)} $`
+}
+
+function deleteCheckpoints(dir: string): string {
+  const cfg = readConfig(dir)
+  if (!cfg) throw new Error(`pas de ${CONFIG_FILE} ici`)
+  const n = cfg.checkpoints.length
+  cfg.checkpoints = []
+  writeConfig(dir, cfg)
+  return `${n} checkpoint(s) supprimé(s)`
 }
 
 export default Plugin.define({
@@ -144,7 +185,12 @@ export default Plugin.define({
       try {
         if (value === "start") alert("/projet-litellm", await startProjet(dir, opts, arg))
         else if (value === "cout") alert("/projet-litellm", await coutProjet(dir, opts))
-        else if (value === "panel") context.ui.panel.open(PANEL_NAME)
+        else if (value === "checkpoint") {
+          // nom en argument slash, sinon demandé dans une popup
+          let name = arg?.trim()
+          if (!name) name = (await context.ui.dialog.prompt({ title: "Nom du checkpoint", placeholder: "cp-1" }))?.trim()
+          alert("/projet-litellm", await addCheckpoint(dir, opts, name))
+        } else if (value === "clear") alert("/projet-litellm", deleteCheckpoints(dir))
       } catch (err) {
         alert("/projet-litellm", `Erreur : ${err instanceof Error ? err.message : String(err)}`)
       }
@@ -166,6 +212,8 @@ export default Plugin.define({
               options: [
                 { title: "Démarrer le projet", value: "start", description: `clé dédiée + ${CONFIG_FILE}` },
                 { title: "Dépenses du projet", value: "cout", description: "spend, tokens, par modèle" },
+                { title: "Checkpoint", value: "checkpoint", description: "snapshot coût (nom en argument)" },
+                { title: "Supprimer les checkpoints", value: "clear", description: "tout vider" },
               ],
             })
             if (choice) await run(choice, input)
@@ -174,59 +222,54 @@ export default Plugin.define({
       ],
     }))
 
-    // Colonne de droite (session.panel) : après chaque réponse LLM, tokens in/out + coût.
-    // Le panneau s'ouvre automatiquement à la création d'une session (pas de commande).
+    // Sidebar (colonne de droite, en PLUS du contenu existant) : coût du PROJET
+    // (depuis LiteLLM) + intervalles entre checkpoints. Mise à jour auto.
     const [tick, setTick] = createSignal(0)
+    const [totals, setTotals] = createSignal<{ spend: number; prompt: number; completion: number; total: number } | null>(null)
     context.data.listen(() => setTick((t) => t + 1))
 
+    const refreshTotals = async () => {
+      const cfg = readConfig(dir)
+      if (!cfg) return
+      const baseUrl = normalizeBaseUrl(opts.litellmBaseUrl, cfg.baseUrl)
+      const masterKey = opts.litellmApiKey ?? process.env.LITELLM_MASTER_KEY ?? process.env.LITELLM_API_KEY ?? ""
+      try {
+        setTotals(await projectTotals(baseUrl, masterKey || cfg.key, cfg.key))
+      } catch {}
+    }
+    void refreshTotals()
+    const timer = setInterval(() => void refreshTotals(), 5000)
+    if (typeof timer.unref === "function") timer.unref()
+
     context.ui.slot({
-      append: "session.panel",
-      render: (panel: any) => {
-        const last = createMemo(() => {
+      append: "sidebar.content",
+      render: (props: any) => {
+        const cfg = createMemo(() => readConfig(dir))
+        const lines = createMemo(() => {
           tick()
-          const list = context.data.session.message.list(panel.sessionID) ?? []
-          for (let i = list.length - 1; i >= 0; i--) {
-            const m = list[i]
-            if (m.type === "assistant" && (m.tokens || m.cost != null)) return m
+          const t = totals()
+          const c = cfg()
+          if (!c || !t) return [] as string[]
+          const out: string[] = [`projet : ${t.prompt} in / ${t.completion} out — ${t.spend.toFixed(2)} $`]
+          let prev = { name: "start", spend: 0, prompt: 0, completion: 0 }
+          for (const cp of c.checkpoints) {
+            out.push(`${prev.name}->${cp.name} : ${cp.prompt - prev.prompt} in / ${cp.completion - prev.completion} out — ${(cp.spend - prev.spend).toFixed(2)} $`)
+            prev = cp
           }
-          return undefined
-        })
-        const total = createMemo(() => {
-          tick()
-          const list = context.data.session.message.list(panel.sessionID) ?? []
-          let c = 0, i = 0, o = 0
-          for (const m of list) {
-            if (m.type !== "assistant") continue
-            if (typeof m.cost === "number") c += m.cost
-            i += m.tokens?.input ?? 0
-            o += m.tokens?.output ?? 0
-          }
-          return { c, i, o }
+          out.push(`${prev.name}->now : ${t.prompt - prev.prompt} in / ${t.completion - prev.completion} out — ${(t.spend - prev.spend).toFixed(2)} $`)
+          return out
         })
         return (
-          <Show when={panel.name === PANEL_NAME && readConfig(dir) !== null}>
+          <Show when={cfg() !== null && totals() !== null}>
             <text fg="cyan" bold>
-              LiteLLM — coût
+              LiteLLM — coût projet
             </text>
-            <Show when={last()}>
-              {(m: any) => (
-                <text>
-                  réponse : in {m().tokens?.input ?? 0} / out {m().tokens?.output ?? 0} tok —{" "}
-                  {typeof m().cost === "number" ? m().cost.toFixed(6) : "0"} $
-                </text>
-              )}
-            </Show>
-            <text>
-              session : in {total().i} / out {total().o} tok — {total().c.toFixed(6)} $
-            </text>
+            <For each={lines()}>
+              {(l: string) => <text>{l}</text>}
+            </For>
           </Show>
         )
       },
-    })
-
-    // Ouverture automatique du panneau à droite dès qu'une session démarre dans un projet
-    context.data.on("session.created", () => {
-      if (readConfig(dir)) context.ui.panel.open(PANEL_NAME)
     })
   },
 })
