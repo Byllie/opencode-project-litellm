@@ -20,33 +20,10 @@ ses dépenses et poser des checkpoints de coût.
 - Un proxy [LiteLLM](https://litellm.ai) accessible (ex: `http://localhost:4000`)
   et sa **clé master** (ex: `sk-...`)
 
-## Installation en une ligne
+## Installation
 
-```bash
-opencode plugin add github:Byllie/opencode-project-litellm
-```
-
-Puis deux variables d'environnement (aucun secret dans les fichiers de config) :
-
-```bash
-export LITELLM_MASTER_KEY="sk-ta-cle-master-litellm"
-export LITELLM_BASE_URL="http://localhost:4000"
-```
-
-C'est tout : `opencode plugin add` écrit le plugin dans
-`~/.config/opencode/opencode.json`, et en v2.5.1 le TUI charge aussi les
-plugins de `opencode.json` — **aucun `cli.json` à éditer**, la commande
-`/projet-litellm` est disponible directement. Le plugin retombe sur
-`LITELLM_MASTER_KEY` / `LITELLM_API_KEY` et `LITELLM_BASE_URL` si aucune option
-n'est passée dans la config.
-
-Vérifié sur une machine propre (conteneur debian + opencode v2.5.1) : avec
-seulement ces deux variables d'environnement, les 13 modèles
-`litellm-projet/*` sont injectés dans un dossier projet.
-
-### Options inline (alternative, sans variables d'env)
-
-Si tu préfères mettre la config dans `~/.config/opencode/opencode.json` :
+Une seule étape : édite `~/.config/opencode/opencode.json` (le plugin ne lit
+**que** cette config — aucune variable d'environnement) :
 
 ```json
 {
@@ -63,9 +40,16 @@ Si tu préfères mettre la config dans `~/.config/opencode/opencode.json` :
 }
 ```
 
-> Note : la substitution `{env:VAR}` de la doc ne s'applique pas aux options
-> des plugins en v2.5.1 — d'où le fallback sur les variables d'environnement
-> directement dans le code.
+- `litellmApiKey` : **clé master/admin** du proxy LiteLLM (nécessaire pour
+  `/key/generate` — une clé virtuelle donnera HTTP 403)
+- `litellmBaseUrl` : URL du proxy, **sans** le suffixe `/v1`
+
+En v2.5.1 le TUI charge aussi les plugins de `opencode.json` : aucun
+`cli.json` à éditer, la commande `/projet-litellm` est disponible directement.
+
+Variante raccourcie : `opencode plugin add github:Byllie/opencode-project-litellm`
+écrit le plugin dans `opencode.json`, puis tu ajoutes juste le bloc `options`
+ci-dessus à la main.
 
 ### Clone local (développement)
 

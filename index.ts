@@ -203,8 +203,8 @@ export default {
         projectKey = null
         return
       }
-      const baseUrl = normalizeBaseUrl(options.litellmBaseUrl, process.env.LITELLM_BASE_URL ?? project.baseUrl ?? "http://localhost:4000")
-      const masterKey = options.litellmApiKey ?? process.env.LITELLM_MASTER_KEY ?? process.env.LITELLM_API_KEY ?? ""
+      const baseUrl = normalizeBaseUrl(options.litellmBaseUrl, project.baseUrl ?? "http://localhost:4000")
+      const masterKey = options.litellmApiKey ?? ""
       const apiKey = masterKey || project.key
       try {
         const discovered = await discoverModels(baseUrl, apiKey)
@@ -219,7 +219,7 @@ export default {
     await context.provider.transform((editor: any) => {
       const project = readProject(dir)
       if (!project || !modelsCache || modelsCache.length === 0) return
-      const baseUrl = normalizeBaseUrl(options.litellmBaseUrl, process.env.LITELLM_BASE_URL ?? project.baseUrl ?? "http://localhost:4000")
+      const baseUrl = normalizeBaseUrl(options.litellmBaseUrl, project.baseUrl ?? "http://localhost:4000")
       if (editor.get(PROVIDER_ID)) {
         editor.update(PROVIDER_ID, (provider: any) => {
           provider.name = "LiteLLM Projet"
